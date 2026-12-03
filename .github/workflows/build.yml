@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+
+      - name: Generate Android platform and configure
+        run: |
+          flutter create --platforms=android .
+          rm -rf test
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<manifest[^>]*>|&\n    <uses-permission android:name="android.permission.INTERNET"/>|' "$MANIFEST"
+          sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build user APK
+        run: |
+          sed -i -E 's|android:label="[^"]*"|android:label="ملفاتي"|' android/app/src/main/AndroidManifest.xml
+          sed -i -E 's|applicationId[ =]+"[^"]+"|applicationId = "com.abood.filehub"|' android/app/build.gradle*
+          flutter build apk --release
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-release.apk out/filehub-user.apk
+
+      - name: Build developer APK
+        run: |
+          sed -i -E 's|android:label="[^"]*"|android:label="ملفاتي (مطور)"|' android/app/src/main/AndroidManifest.xml
+          sed -i -E 's|applicationId[ =]+"[^"]+"|applicationId = "com.abood.filehub.dev"|' android/app/build.gradle*
+          flutter build apk --release --dart-define=DEV_MODE=true
+          cp build/app/outputs/flutter-apk/app-release.apk out/filehub-developer.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: filehub-apks
+          path: out/*.apk
